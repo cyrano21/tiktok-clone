@@ -6,6 +6,7 @@ import { useNavigation, useRouteParams } from '@/navigation/NavigationContext';
 import { useCartStore } from '@/store/cartStore';
 import { formatPrice, formatCount } from '@/services/demoShop';
 import { CommerceProduct, getCommerceProductById } from '@/services/orchidyProducts';
+import { ApprovedProductVideoPanel } from '@/components/core/ApprovedProductVideoPanel';
 import { useDominantColor, colorName } from '@/hooks/useDominantColor';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -33,6 +34,7 @@ export const ProductScreen: React.FC = () => {
   const { productId } = useRouteParams<{ productId?: string }>();
   const [product, setProduct] = useState<CommerceProduct | undefined>();
   const [loading, setLoading] = useState(Boolean(productId));
+  const [loadedFor,setLoadedFor] = useState<string|undefined>();
   const addToCart = useCartStore((s) => s.addToCart);
   const cartCount = useCartStore((s) => s.totalItems());
   const [imageIndex, setImageIndex] = useState(0);
@@ -49,22 +51,25 @@ export const ProductScreen: React.FC = () => {
   useEffect(() => {
     let mounted = true;
     setLoading(Boolean(productId));
+    setProduct(undefined);
     if (!productId) {
       setProduct(undefined);
       setLoading(false);
       return () => { mounted = false; };
     }
-    void getCommerceProductById(productId)
+    // The approved media authority is checked on every product-screen open.
+    void getCommerceProductById(productId, { fresh: true })
       .then((resolved) => {
         if (!mounted) return;
         setProduct(resolved);
+        setLoadedFor(productId);
         setVariantId(resolved?.variants[0]?.id ?? 'default');
       })
       .finally(() => { if (mounted) setLoading(false); });
     return () => { mounted = false; };
   }, [productId]);
 
-  if (loading) {
+  if (loading || (productId && loadedFor !== productId)) {
     return <View style={[styles.container, styles.center, { paddingTop: insets.top }]}><Text style={styles.missing}>Chargement du produit…</Text></View>;
   }
   if (!product) {
@@ -122,12 +127,23 @@ export const ProductScreen: React.FC = () => {
         ))}</View> : null}
 
         <View style={styles.priceBlock}>
-          <View style={styles.sourceRow}><Text style={[styles.sourcePill, isOrchidyProduct && styles.sourcePillActive]}>{isOrchidyProduct ? 'Produit Orchidy réel' : 'Produit démo'}</Text>{isOrchidyProduct ? <Text style={styles.videoOptional}>Vidéo shoppable possible</Text> : null}</View>
+          <View style={styles.sourceRow}><Text style={[styles.sourcePill, isOrchidyProduct && styles.sourcePillActive]}>{isOrchidyProduct ? 'Produit Orchidy réel' : 'Produit démo'}</Text></View>
           <View style={styles.priceLine}><Text style={styles.price}>{formatPrice(product.price, product.currency)}</Text>{product.originalPrice > product.price ? <Text style={styles.original}>{formatPrice(product.originalPrice, product.currency)}</Text> : null}{discount > 0 ? <View style={styles.discountTag}><Text style={styles.discountTagText}>-{discount}%</Text></View> : null}</View>
           <Text style={styles.title}>{product.title}</Text>
           <View style={styles.statsRow}><Text style={styles.statRating}>★ {product.rating ? product.rating.toFixed(1) : '—'}</Text><Text style={styles.statDot}>·</Text><Text style={styles.statText}>{formatCount(product.reviewsCount)} avis</Text><Text style={styles.statDot}>·</Text><Text style={styles.statText}>{formatCount(product.soldCount)} vendus</Text></View>
           {product.availabilityLabel ? <Text style={styles.availability}>{product.availabilityLabel}</Text> : null}
         </View>
+
+        {isOrchidyProduct && <ApprovedProductVideoPanel
+          key={`${productId}:${product.externalId}:${selectedVariant?.id}`}
+          videos={product.videos || []}
+          selectedVariantKey={selectedVariant?.id}
+          verify={async () => {
+            if (!productId) return [];
+            const latest=await getCommerceProductById(productId,{fresh:true});
+            return latest?.source==='orchidy'&&latest.externalId===product.externalId?latest.videos||[]:[];
+          }}
+        />}
 
         <View style={styles.shopBlock}>
           <Image source={{ uri: product.shopAvatar }} style={styles.shopAvatar} />

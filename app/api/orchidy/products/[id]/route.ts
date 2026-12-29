@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { sanitizeProductVideoBridge } from '@/services/approvedProductVideos';
 import { isOrchidyBridgeProductUsable } from '@/services/orchidyCatalogIntegrity';
 
 export const dynamic = 'force-dynamic';
@@ -18,7 +19,7 @@ export async function GET(
   _request: NextRequest,
   { params }: { params: { id: string } },
 ) {
-  const id = decodeURIComponent(String(params.id || '').trim());
+  const id = String(params.id || '').trim();
   const market = _request.nextUrl.searchParams.get('market') || 'FR';
   const localityId = _request.nextUrl.searchParams.get('localityId');
   if (!id) {
@@ -31,7 +32,7 @@ export async function GET(
   try {
     const response = await fetch(
       `${resolveOrchidyBaseUrl()}/api/integrations/orky/products/${encodeURIComponent(id)}?market=${encodeURIComponent(market)}${localityId ? `&localityId=${encodeURIComponent(localityId)}` : ''}`,
-      { headers: { accept: 'application/json' }, cache: 'no-store' },
+      { headers: { accept: 'application/json' }, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000) },
     );
     const payload = await response.json().catch(() => null) as ProductResponse | null;
     if (!response.ok || !payload) {
@@ -42,7 +43,10 @@ export async function GET(
     }
 
     const product = (payload as any).product ?? payload;
-    if (!isOrchidyBridgeProductUsable(product, market)) {
+    const exactIdentity=[product?.id, product?.publishedItemId, product?.catalogProductOriginId, product?.slug].includes(id);
+    if (!exactIdentity) return NextResponse.json({success:false,source:'orchidy',error:'ORCHIDY_PRODUCT_IDENTITY_MISMATCH'},{status:404});
+    const clean = sanitizeProductVideoBridge(product, true);
+    if (!isOrchidyBridgeProductUsable(clean, market)) {
       return NextResponse.json(
         { success: false, source: 'orchidy', error: 'ORCHIDY_PRODUCT_NOT_PUBLISHABLE' },
         { status: 404 },
@@ -52,7 +56,7 @@ export async function GET(
     return NextResponse.json({
       success: true,
       source: 'orchidy',
-      product,
+      product:clean,
     });
   } catch {
     return NextResponse.json(

@@ -1,9 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, Dimensions, Image, TouchableOpacity, RefreshControl, LayoutChangeEvent, ViewToken } from 'react-native';
+import { View, Text, StyleSheet, FlatList, Dimensions, Image, TouchableOpacity, RefreshControl, LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { tokens } from '@/theme/tokens';
 import { useNavigation } from '@/navigation/NavigationContext';
-import { VideoPlayer } from '@/components/core/VideoPlayer';
 import { CommerceProduct, getCommerceProducts } from '@/services/orchidyProducts';
 import { formatPrice, formatCount } from '@/services/demoShop';
 
@@ -11,28 +10,11 @@ const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
 interface ProductFeedItemProps {
   product: CommerceProduct;
-  isActive: boolean;
   itemHeight: number;
   onOpen: (productId: string) => void;
 }
 
-function productVideoUrl(product: CommerceProduct): string | null {
-  const primary = product.primaryVideo as { url?: unknown } | null | undefined;
-  const url = typeof primary?.url === 'string' ? primary.url : '';
-  if (url && /^https?:\/\//i.test(url)) return url;
-  if (Array.isArray(product.videos)) {
-    for (const video of product.videos) {
-      const entry = video as { url?: unknown } | string | null | undefined;
-      const candidate = typeof entry === 'string' ? entry : entry?.url;
-      if (typeof candidate === 'string' && /^https?:\/\//i.test(candidate)) return candidate;
-    }
-  }
-  const direct = typeof (product as any).videoUrl === 'string' ? (product as any).videoUrl : '';
-  return direct && /^https?:\/\//i.test(direct) ? direct : null;
-}
-
-const ProductFeedCard: React.FC<ProductFeedItemProps> = ({ product, isActive, itemHeight, onOpen }) => {
-  const videoUrl = productVideoUrl(product);
+const ProductFeedCard: React.FC<ProductFeedItemProps> = ({ product, itemHeight, onOpen }) => {
   const discount =
     product.originalPrice > product.price
       ? Math.round(100 - (product.price / product.originalPrice) * 100)
@@ -41,18 +23,12 @@ const ProductFeedCard: React.FC<ProductFeedItemProps> = ({ product, isActive, it
 
   return (
     <View style={[styles.card, { height: itemHeight }]}>
-      {videoUrl ? (
-        <View style={styles.mediaWrap}>
-          <VideoPlayer uri={videoUrl} isActive={isActive} isMuted resizeMode="cover" />
-        </View>
-      ) : (
-        <Image source={{ uri: image }} style={styles.mediaImage} resizeMode="cover" />
-      )}
+      <Image source={{ uri: image }} style={styles.mediaImage} resizeMode="cover" />
 
       <View style={styles.overlay} pointerEvents="box-none">
         <View style={styles.topRow}>
           <View style={styles.feedBadge}><Text style={styles.feedBadgeText}>🔥 Produit du moment</Text></View>
-          {product.videoAvailable ? <View style={styles.videoBadge}><Text style={styles.videoBadgeText}>▶ Vidéo produit</Text></View> : null}
+          {product.videoAvailable ? <View style={styles.videoBadge}><Text style={styles.videoBadgeText}>▶ Vidéo disponible sur la fiche</Text></View> : null}
         </View>
 
         <View style={styles.bottomBlock} pointerEvents="box-none">
@@ -94,7 +70,6 @@ export const ProductsFeedScreen: React.FC = () => {
   const [hasMore, setHasMore] = useState(true);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [currentIndex, setCurrentIndex] = useState(0);
   const [containerHeight, setContainerHeight] = useState(Dimensions.get('window').height);
 
   const loadPage = useCallback(async (targetPage: number, append: boolean) => {
@@ -115,14 +90,6 @@ export const ProductsFeedScreen: React.FC = () => {
     loadPage(1, false);
   }, [loadPage]);
 
-  const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: ViewToken[] }) => {
-    if (viewableItems.length > 0 && viewableItems[0].index != null) {
-      setCurrentIndex(viewableItems[0].index);
-    }
-  }).current;
-
-  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 80, minimumViewTime: 100 }).current;
-
   const handleRefresh = useCallback(() => {
     setRefreshing(true);
     loadPage(1, false);
@@ -135,15 +102,14 @@ export const ProductsFeedScreen: React.FC = () => {
   }, [hasMore, loading, refreshing, page, loadPage]);
 
   const renderItem = useCallback(
-    ({ item, index }: { item: CommerceProduct; index: number }) => (
+    ({ item }: { item: CommerceProduct }) => (
       <ProductFeedCard
         product={item}
-        isActive={index === currentIndex}
         itemHeight={containerHeight}
         onOpen={(productId) => nav.push('shop.product', { productId })}
       />
     ),
-    [currentIndex, containerHeight, nav],
+    [containerHeight, nav],
   );
 
   const keyExtractor = useCallback((item: CommerceProduct) => item.id, []);
@@ -162,7 +128,7 @@ export const ProductsFeedScreen: React.FC = () => {
     <View style={styles.container} onLayout={handleLayout}>
       <View style={[styles.header, { paddingTop: insets.top + 6 }]}>
         <Text style={styles.headerTitle}>🔥 Produits du moment</Text>
-        <Text style={styles.headerSubtitle}>Les meilleurs produits Orchidy, en vidéo</Text>
+        <Text style={styles.headerSubtitle}>Produits Orchidy · vidéos sur les fiches disponibles</Text>
       </View>
 
       <FlatList
@@ -176,8 +142,6 @@ export const ProductsFeedScreen: React.FC = () => {
         snapToAlignment="start"
         decelerationRate="fast"
         getItemLayout={getItemLayout}
-        onViewableItemsChanged={onViewableItemsChanged}
-        viewabilityConfig={viewabilityConfig}
         onEndReached={handleEndReached}
         onEndReachedThreshold={0.5}
         refreshControl={

@@ -50,7 +50,7 @@ describe('Orchidy product bridge', () => {
 
   it('normalizes the informatique catalog and keeps only approved video media', () => {
     const product = mapOrchidyProduct({
-      _id: 'product-it',
+      id: 'product-it', publishedItemId: 'product-it', publicationStatus: 'published', visible: true, videoAuthority: 'orchidy-approved-media-v1',
       slug: 'dock-usb-c',
       title: 'Dock USB-C',
       price: 49,
@@ -58,7 +58,7 @@ describe('Orchidy product bridge', () => {
       categorySlug: 'informatique-bureau',
       orderable: true,
       videos: [
-        { url: 'https://cdn.example/video.mp4', validationStatus: 'approved' },
+        { url: 'https://res.cloudinary.com/test-cloud/video/upload/v1/product.mp4', validationStatus: 'approved', mimeType:'video/mp4' },
         { url: 'https://cdn.example/pending.mp4', validationStatus: 'pending' },
         { url: 'http://unsafe.example/video.mp4', validationStatus: 'approved' },
       ],
@@ -66,7 +66,7 @@ describe('Orchidy product bridge', () => {
 
     expect(product.category).toBe('informatique');
     expect(product.videos).toEqual([
-      { url: 'https://cdn.example/video.mp4', validationStatus: 'approved' },
+      { url: 'https://res.cloudinary.com/test-cloud/video/upload/v1/product.mp4', validationStatus: 'approved', mimeType:'video/mp4' },
     ]);
     expect(product.videoAvailable).toBe(true);
     expect(product.badges).toContain('▶ Vidéo');

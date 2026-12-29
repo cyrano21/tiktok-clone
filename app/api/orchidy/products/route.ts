@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 
+import { sanitizeProductVideoBridge } from '@/services/approvedProductVideos';
 import { isOrchidyBridgeProductUsable } from '@/services/orchidyCatalogIntegrity';
 
 export const dynamic = 'force-dynamic';
@@ -42,7 +43,7 @@ export async function GET(request: NextRequest) {
       headers: {
         accept: 'application/json',
       },
-      cache: 'no-store',
+      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(10000),
     });
 
     const payload = await response.json().catch(() => null) as ProductResponse | null;
@@ -63,9 +64,10 @@ export async function GET(request: NextRequest) {
     const upstreamProducts = Array.isArray((payload as any).products)
       ? (payload as any).products
       : [];
-    const products = upstreamProducts.filter((product: unknown) =>
-      isOrchidyBridgeProductUsable(product, market),
-    );
+    const products = upstreamProducts
+      .filter((product:unknown)=>product&&typeof product==='object'&&!Array.isArray(product))
+      .map((product:Record<string,unknown>)=>sanitizeProductVideoBridge(product, false))
+      .filter((product:unknown)=>isOrchidyBridgeProductUsable(product, market));
 
     return NextResponse.json({
       success: true,

@@ -1,4 +1,5 @@
 import { Product, ProductCategory, ProductVariant, getProductById, getProducts } from './demoShop';
+import { approvedProductVideos, isVideoLocator, type ApprovedProductVideo } from './approvedProductVideos';
 import { sanitizeHandoffRequestId } from './handoffRequestId';
 
 export type CommerceVariant = ProductVariant & {
@@ -25,8 +26,8 @@ export type CommerceProduct = Omit<Product, 'variants'> & {
   orderable?: boolean;
   availabilityLabel?: string;
   stockStatus?: string;
-  videos?: Array<Record<string, unknown>>;
-  primaryVideo?: Record<string, unknown> | null;
+  videos?: ApprovedProductVideo[];
+  primaryVideo?: ApprovedProductVideo | null;
   videoAvailable?: boolean;
 };
 
@@ -131,10 +132,10 @@ export function cleanCommerceDescription(value: unknown): string {
 
 function firstImage(product: any): string[] {
   const images = Array.isArray(product?.images)
-    ? product.images.map(String).map((image: string) => image.trim()).filter(Boolean)
+    ? product.images.map(String).map((image: string) => image.trim()).filter((image:string)=>Boolean(image)&&!isVideoLocator(image))
     : [];
   const image = asText(product?.image || product?.thumbnailUrl || product?.coverUrl);
-  if (image && !images.includes(image)) images.unshift(image);
+  if (image && !isVideoLocator(image) && !images.includes(image)) images.unshift(image);
   return images.length > 0 ? images : ['/logo_orky.png'];
 }
 
@@ -192,7 +193,7 @@ function resolveVariants(product: any): CommerceVariant[] {
     // a real product image so every variant gets a visual swatch. Cycling by
     // index keeps variants visually distinct.
     const resolvedImage =
-      imageRaw
+      imageRaw && !isVideoLocator(imageRaw)
         ? String(imageRaw)
         : productImages.length > 0
           ? productImages[index % productImages.length]
@@ -261,9 +262,7 @@ export function mapOrchidyProduct(product: any): CommerceProduct {
   const currencyRaw = asText(product?.currency, 'EUR').toUpperCase();
   const currency = currencyRaw === 'EUR' ? '€' : currencyRaw;
   const orderable = product?.orderable !== false && product?.stockStatus !== 'out_of_stock';
-  const videos = (Array.isArray(product?.videos) ? product.videos : []).filter((video: any) =>
-    video && typeof video === 'object' && /^https:\/\//i.test(asText(video.url)) && asText(video.validationStatus || video.videoValidationStatus).toLowerCase() === 'approved',
-  );
+  const videos = approvedProductVideos(product);
 
   const mapped: CommerceProduct = {
     id: `orchidy:${externalSlug}`,
@@ -331,9 +330,9 @@ export async function getCommerceProducts(query: ProductQuery = {}): Promise<Com
   }
 }
 
-export async function getCommerceProductById(productId: string): Promise<CommerceProduct | undefined> {
+export async function getCommerceProductById(productId: string, options: { fresh?: boolean } = {}): Promise<CommerceProduct | undefined> {
   const cached = productCache.get(productId);
-  if (cached) return cached;
+  if (cached && !options.fresh) return cached;
 
   if (USE_DEMO) {
     const demo = getProductById(productId);
@@ -352,6 +351,7 @@ export async function getCommerceProductById(productId: string): Promise<Commerc
       // Fall through to bounded search.
     }
 
+    if (options.fresh) return undefined;
     const products = await getCommerceProducts({ query: rawId, limit: 20, sort: 'relevance' });
     return products.find((product) => product.id === productId || product.externalId === rawId || product.externalSlug === rawId);
   }
