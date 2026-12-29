@@ -13,6 +13,7 @@ COPY comments.json ./
 # Le catalogue du volume /app/data préserve les observations historiques.
 COPY enrich_catalog.py ./
 COPY public_metadata.py ./
+COPY local_jobs.py ./
 COPY apify_source.py ./
 COPY scrapling_source.py ./
 RUN mkdir -p /app/data /app/data/video_cache

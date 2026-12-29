@@ -22,6 +22,9 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlparse, parse_qsl
 
+from local_jobs import Jobs, JobError, ID
+from public_metadata import NoRedirect
+
 ROOT = Path(__file__).parent
 # Volume persistant (voir Dockerfile.scraper) : le catalogue régénéré y est
 # écrit pour survivre aux redémarrages du conteneur.
@@ -1051,8 +1054,52 @@ class ScraperAPI(BaseHTTPRequestHandler):
             return
         self._json({"error": "External stream unavailable"}, 502)
 
+    def _local_jobs(self, path, method):
+        if len(SCRAPER_INTERNAL_SECRET)<32 or not self._authorized():
+            self._json({"error":"Unauthorized"},401); return
+        if os.environ.get("ORKY_LOCAL_AGENT_ENABLED") != "1":
+            self._json({"error":"Local agent disabled"},503); return
+        role=self.headers.get("X-Orky-Job-Role","")
+        owner=self.headers.get("X-Orky-Job-Owner","")
+        action=path.rsplit("/",1)[-1]
+        if (role=="worker" and action not in ("claim","complete")) or (role=="admin" and (not ID.fullmatch(owner) or action not in ("list","enqueue","associate"))) or role not in ("worker","admin"):
+            self._json({"error":"Forbidden"},403); return
+        if (method=="GET") != (action=="list"):
+            self._json({"error":"Method not allowed"},405); return
+        try:
+            DATA_DIR.mkdir(parents=True,exist_ok=True)
+            jobs=Jobs(DATA_DIR/"local_observation_jobs.sqlite")
+            body={}
+            if method=="POST":
+                n=int(self.headers.get("Content-Length","0"))
+                if not 0<n<=16384: raise JobError("Invalid body length")
+                body=json.loads(self.rfile.read(n))
+                if not isinstance(body,dict):raise JobError("Invalid body")
+            def lookup(pid):
+                # Dedicated exact published item endpoint; strict explicit flags.
+                url=f"{ORCHIDY_API_BASE_URL}/api/integrations/orky/products/{pid}?market=FR"
+                try:
+                    with urllib.request.build_opener(NoRedirect()).open(url,timeout=5) as response:
+                        payload=json.loads(response.read(262145))
+                    item=payload.get("product") or {}
+                    canonical=item.get("publishedItemId") or item.get("id")
+                    if item.get("publicationStatus")=="published" and item.get("visible") is True and item.get("orderable") is True and isinstance(canonical,str) and ID.fullmatch(canonical) and pid==canonical:return canonical
+                except Exception:pass
+                return None
+            if action=="list":result=jobs.list(owner)
+            elif action=="enqueue":result=jobs.enqueue(owner,body)
+            elif action=="associate":result=jobs.associate(owner,body,lookup)
+            elif action=="claim":result=jobs.claim()
+            else:result=jobs.complete(body)
+            self._json({"data":result})
+        except JobError as exc:self._json({"error":str(exc)},exc.status)
+        except (ValueError,TypeError):self._json({"error":"Invalid request"},400)
+        except Exception:self._json({"error":"Local queue unavailable"},503)
+
     def do_GET(self):
         path = urlparse(self.path).path.rstrip("/")
+        if path.startswith("/api/local-jobs/"):
+            self._local_jobs(path,"GET"); return
 
         # Health is intentionally the only unauthenticated endpoint. Docker/Coolify
         # can monitor process liveness without learning research data.
@@ -1204,6 +1251,8 @@ class ScraperAPI(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path.rstrip("/")
+        if path.startswith("/api/local-jobs/"):
+            self._local_jobs(path,"POST"); return
         if not self._authorized():
             self._json({"error": "Unauthorized"}, 401)
             return

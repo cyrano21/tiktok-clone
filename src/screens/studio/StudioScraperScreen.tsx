@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { tokens } from '@/theme/tokens';
 import { useNavigation } from '@/navigation/NavigationContext';
 import { scraperBridge } from '@/services/scraperBridge';
+import { LocalObservationJobs } from '@/components/core/LocalObservationJobs';
 import { useSessionStore } from '@/store/sessionStore';
 
 type Stats = {
@@ -133,6 +134,8 @@ export const StudioScraperScreen: React.FC = () => {
           <View style={styles.grid}>{cards.map(([label, value]) => <View key={label} style={styles.metric}><Text style={styles.metricValue}>{Number(value).toLocaleString('fr-FR')}</Text><Text style={styles.metricLabel}>{label}</Text></View>)}</View>
           <View style={styles.infoCard}><Text style={styles.infoTitle}>Dernière donnée observée</Text><Text style={styles.infoValue}>{stats.lastScraped ? new Date(stats.lastScraped).toLocaleString('fr-FR') : 'Date non fournie par la source'}</Text></View>
         </> : null}
+
+        {isAdmin ? <LocalObservationJobs /> : null}
 
         {isAdmin ? (
         <View style={styles.refreshCard}>
