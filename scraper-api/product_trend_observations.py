@@ -58,7 +58,7 @@ def snapshot(videos, original_rows, stats, shared=()):
     conflicts=set()
     for row in shared:
         if not row.get("productLabel"):continue
-        vid=row["id"]
+        vid=("youtube:"+row["id"]) if row.get("sourcePlatform")=="youtube" else row["id"]
         if vid in conflicts:continue
         prior=found.get(vid)
         if prior and (prior["url"]!=row["url"] or (prior.get("productLabel") and (prior["productLabel"],prior.get("category"))!=(row["productLabel"],row.get("category")))):

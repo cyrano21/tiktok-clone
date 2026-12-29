@@ -495,7 +495,7 @@ export const TrendRadarScreen: React.FC = () => {
         <TouchableOpacity onPress={() => nav.back()}><Text style={styles.backIcon}>←</Text></TouchableOpacity>
         <View style={styles.headerCenter}>
           <Text style={styles.headerTitle}>Tendances produits</Text>
-          <Text style={styles.headerSubtitle}>Signaux TikTok · sourcing Orchidy</Text>
+          <Text style={styles.headerSubtitle}>Signaux publics · sourcing Orchidy</Text>
         </View>
         <TouchableOpacity
           onPress={() => setRankByConversion((value) => !value)}
@@ -525,6 +525,7 @@ export const TrendRadarScreen: React.FC = () => {
             {productLeads.map(lead=><View key={lead.id} style={styles.trendCard}>
               <Text style={styles.candidateTitle}>{lead.productLabel} · {lead.category}</Text>
               <Text style={styles.candidateMeta}>{lead.title}</Text>
+              <Text style={styles.candidateMeta}>{lead.sourcePlatform==='youtube'?'YouTube':'TikTok'}{lead.publishedAt?' · Publié le '+new Date(lead.publishedAt).toLocaleDateString('fr-FR'):''}</Text>
               <Text style={styles.candidateMeta}>Observé le {new Date(lead.observedAt).toLocaleDateString('fr-FR')} · Vues : {lead.views??'Non communiqué'}</Text>
               <TouchableOpacity onPress={()=>void Linking.openURL(lead.url)}><Text style={styles.retry}>Consulter la source ↗</Text></TouchableOpacity>
               <TouchableOpacity onPress={()=>void Linking.openURL(productResearchUrl(lead.productLabel))}><Text style={styles.retry}>Rechercher chez les fournisseurs ↗</Text></TouchableOpacity>

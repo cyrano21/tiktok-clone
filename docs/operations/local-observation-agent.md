@@ -13,3 +13,5 @@ Base e8406ef. Le service existant de métadonnées publiques est réutilisé. Il
 
 ## Recette
 Tests Python file persistante, concurrence de claims, isolation des admins, preuve invalide, expiration, challenge, aucune vidéo privée, aucun KPI inventé. Test HTTP local réel de l'API interne (secret, rôle, isolation). Le test Next vérifie la séparation des rôles et identité non injectable. Aucune lecture fournisseur externe en recette, aucune dépense, aucun déploiement. L'intégration navigateur end-to-end complète et une source réelle accessible sont à valider avant activation.
+
+Développement local : le worker peut utiliser explicitement ORKY_LOCAL_AGENT_ALLOW_LOOPBACK_HTTP=1 avec ORKY_LOCAL_AGENT_ORIGIN=http://127.0.0.1:3000 (ou IPv6 loopback avec port). Hors de ce mode, HTTPS reste obligatoire ; aucun hôte HTTP distant, nom DNS ou redirection n'est autorisé.

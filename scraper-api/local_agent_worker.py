@@ -1,5 +1,5 @@
 """Authenticated local worker for Orky. Run on an authorized local computer.
-Uses normal public HTML only; no cookies, videos, retries on access restrictions.
+Uses normal public HTML or public Atom feeds only; no cookies, videos, retries on access restrictions.
 """
 import argparse
 import hashlib
@@ -9,6 +9,7 @@ import os
 import time
 import urllib.request
 from urllib.parse import urlsplit,urljoin
+from youtube_public_atom import youtube_channel,observe_youtube_channel
 from public_metadata import (PublicAccessBlocked, NoRedirect, exact_tiktok_url,
                              MetadataHTML, _script_items, _item_row, read_public_html)
 
@@ -70,7 +71,7 @@ def observe_profile(url,fetch=read_public_html):
 
 def _observe_child(connection,url):
     try:
-        connection.send(observe_profile(url) if exact_tiktok_url(url) else observe(url))
+        connection.send(observe_youtube_channel(url) if youtube_channel(url) else observe_profile(url) if exact_tiktok_url(url) else observe(url))
     finally:connection.close()
 
 
@@ -96,8 +97,9 @@ def bounded_observation(url,seconds=40):
 class Client:
     def __init__(self, base, secret):
         p=urlsplit(base)
-        if p.scheme!='https' or not p.hostname or p.username or p.password or p.query or p.fragment or p.path not in ('','/'):
-            raise ValueError('HTTPS Orky origin required')
+        local_http=(os.environ.get('ORKY_LOCAL_AGENT_ALLOW_LOOPBACK_HTTP')=='1' and p.scheme=='http' and p.hostname in ('127.0.0.1','::1') and p.port is not None)
+        if (p.scheme!='https' and not local_http) or not p.hostname or p.username or p.password or p.query or p.fragment or p.path not in ('','/'):
+            raise ValueError('HTTPS Orky origin required (explicit loopback HTTP only for local development)')
         if len(secret)<32:raise ValueError('Worker token required')
         self.base,self.secret=base.rstrip('/'),secret
 

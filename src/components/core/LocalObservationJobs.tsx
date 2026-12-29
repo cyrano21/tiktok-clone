@@ -3,7 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, Linking } from 're
 import { productResearchUrl } from '@/services/productTrendObservations';
 import { getAccessToken } from '@/services/authTokenStore';
 
-type Observation={url:string;title?:string;observedAt?:number;htmlSha256?:string;views?:number|null;likes?:number|null;comments?:number|null};
+type Observation={url:string;title?:string;observedAt?:number;publishedAt?:number;sourcePlatform?:string;htmlSha256?:string;views?:number|null;likes?:number|null;comments?:number|null};
 type Job = {id:string;url:string;createdAt:number;status:string;result?:(Omit<Observation,'url'>&{sourceUrl:string;receivedAt:number;observations?:Observation[]});product?:{id:string;status:string};sharedObservations?:{url:string;category:string;productLabel?:string}[]};
 const categories=["Mode & Accessoires","Bijoux & Montres","Beauté & Soins","Maison & Décoration","Cuisine & Art de la table","Sport & Fitness","High-Tech & Gadgets","Bébé & Enfants","Animaux","Auto & Moto","Jardin & Extérieur","Bureau & Productivité","Jeux & Loisirs créatifs"];
 const statuses:Record<string,string>={queued:'En attente d’un agent',running:'Lecture en cours',observed:'Observation reçue',blocked:'Accès bloqué : intervention humaine',unavailable:'Données indisponibles',expired:'Demande expirée'};
@@ -32,8 +32,8 @@ export function LocalObservationJobs() {
   async function submit(action:string,body:object){setBusy(true);setError('');try{await call(action,body);setConfirm(false);setSelected('');setProduct('');setUrl('');setShare(null);setCategory('');setProductLabel('');await load();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
   return <View style={s.card}>
     <Text style={s.title}>Collecte par un agent local</Text>
-    <Text style={s.text}>Collez le lien public d’un profil marchand ou d’une vidéo TikTok. L’agent recherche jusqu’à cinq observations de ce profil et s’arrête si le site demande une vérification. Vous choisissez ensuite les observations pertinentes et leur catégorie pour la recherche de produits dans Orchidy Pro. Les vidéos restent sur leur plateforme d’origine.</Text>
-    <TextInput accessibilityLabel="Lien public du profil ou de la vidéo TikTok" style={s.input} value={url} onChangeText={(v:string)=>{setUrl(v);setConfirm(false);}} placeholder="https://www.tiktok.com/@…" placeholderTextColor="#94a3b8"/>
+    <Text style={s.text}>Collez le lien public d’un profil marchand ou d’une vidéo TikTok, ou l’adresse exacte d’une chaîne YouTube (youtube.com/channel/UC…). L’agent recherche jusqu’à cinq observations de ce profil et s’arrête si le site demande une vérification. Vous choisissez ensuite les observations pertinentes et leur catégorie pour la recherche de produits dans Orchidy Pro. Les vidéos restent sur leur plateforme d’origine.</Text>
+    <TextInput accessibilityLabel="Lien public TikTok ou chaîne YouTube" style={s.input} value={url} onChangeText={(v:string)=>{setUrl(v);setConfirm(false);}} placeholder="https://www.youtube.com/channel/UC…" placeholderTextColor="#94a3b8"/>
     <TouchableOpacity disabled={busy||!url.trim()} style={s.button} onPress={()=>confirm?void submit('enqueue',{url,confirmPublic:true}):setConfirm(true)}><Text style={s.buttonText}>{confirm?'Confirmer la lecture publique':'Demander une observation'}</Text></TouchableOpacity>
     <TouchableOpacity onPress={()=>void load()}><Text style={s.link}>Actualiser l’état</Text></TouchableOpacity>
     {!!error&&<Text accessibilityRole="alert" style={s.error}>{error}</Text>}
@@ -51,6 +51,7 @@ export function LocalObservationJobs() {
         return <View style={s.job} key={obs.url}>
           <Text style={s.title}>{obs.title}</Text><Text selectable style={s.text}>{obs.url}</Text>
           {obs.views!=null&&<Text style={s.text}>Vues observées : {obs.views}</Text>}
+          {obs.publishedAt!=null&&<Text style={s.text}>Publié le {new Date(obs.publishedAt*1000).toLocaleString('fr-FR')}</Text>}
           {obs.observedAt&&<Text style={s.text}>Observé le {new Date(obs.observedAt*1000).toLocaleString('fr-FR')}</Text>}
           {shared?<><Text style={s.status}>Observation partagée : {shared.productLabel||'Produit à préciser'} · {shared.category}</Text>{!!shared.productLabel&&<TouchableOpacity onPress={()=>{void Linking.openURL(productResearchUrl(shared.productLabel||''));}}><Text style={s.link}>Rechercher ce produit chez les fournisseurs (Orchidy Pro) ↗</Text></TouchableOpacity>}<TouchableOpacity onPress={()=>void submit('unshare',{id:j.id,videoUrl:obs.url})}><Text style={s.link}>Retirer du partage</Text></TouchableOpacity></>:<TouchableOpacity onPress={()=>{setShare({id:j.id,url:obs.url});setCategory('');setProductLabel('');}}><Text style={s.link}>Examiner pour la recherche produit</Text></TouchableOpacity>}
           {share?.id===j.id&&share.url===obs.url&&<View style={s.job}>
