@@ -67,6 +67,7 @@ _CATALOG_CACHE: dict = {"at": 0.0, "products": []}
 _APPROVED_MATCHES: dict[str, list[dict]] = {}
 # Régénération quotidienne du catalogue (coûteuse : runs Apify). Désactivée
 # par défaut ; SCRAPER_AUTO_REFRESH=1 + SCRAPER_AUTO_REFRESH_HOUR (UTC) active.
+REFRESH_SOURCE = os.environ.get("SCRAPER_REFRESH_SOURCE", "profiles").strip().lower()
 AUTO_REFRESH_ENABLED = os.environ.get("SCRAPER_AUTO_REFRESH", "0") == "1"
 AUTO_REFRESH_HOUR = int(os.environ.get("SCRAPER_AUTO_REFRESH_HOUR", "3") or 3)
 REFRESH_COMMENTS = int(os.environ.get("SCRAPER_REFRESH_COMMENTS", "6") or 6)
@@ -98,18 +99,18 @@ def _run_catalog_refresh(comments_per_video: int = REFRESH_COMMENTS) -> None:
             cmd = [
                 sys.executable, str(ROOT / "enrich_catalog.py"),
                 "--per", str(REFRESH_PER),
-                "--comments", str(max(0, int(comments_per_video))),
+                "--comments", str(max(0, int(comments_per_video))) if REFRESH_SOURCE in ("apify","apify-fallback") else "0",
                 "--workers", str(REFRESH_WORKERS),
                 "--out", str(out_path),
             ]
             proc = subprocess.run(
-                cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=7200
+                cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=190 if REFRESH_SOURCE == "profiles" else 7200
             )
             ok = proc.returncode == 0
             tail = (proc.stdout or "").strip().splitlines()[-8:]
             message = "\n".join(tail) if tail else ((proc.stderr or "").strip()[-500:])
             if ok and out_path.exists():
-                ScraperAPI.reload()
+                ScraperAPI.reload(warm=False)
             with _REFRESH_LOCK:
                 _REFRESH_STATE.update(
                     running=False,
@@ -375,14 +376,13 @@ def _load_comments():
     """Loads available research exports. JSON > CSV > XLSX."""
     # Le catalogue régénéré (volume persistant) prime sur l'export embarqué.
     data_json = DATA_DIR / "comments.json"
-    json_path = data_json if data_json.exists() else ROOT / "comments.json"
-    if json_path.exists():
-        try:
-            data = json.loads(json_path.read_text(encoding="utf-8"))
-            if isinstance(data, list):
-                return data
-        except Exception:
-            pass
+    for json_path in dict.fromkeys((data_json, ROOT / "comments.json")):
+        if json_path.exists():
+            try:
+                data = json.loads(json_path.read_text(encoding="utf-8"))
+                if isinstance(data,list) and data:return data
+            except Exception:
+                pass
 
     csv_path = ROOT / "comments.csv"
     if csv_path.exists():
@@ -458,65 +458,83 @@ def _sound_public(c: dict) -> dict | None:
     }
 
 
-def _merge_optional_metrics(video: dict, c: dict) -> None:
-    """Complète shares/saves/sound d'une vidéo quand une ligne de l'export en
-    fournit, sans jamais inventer de 0 (le front utilise l'absence de champ
-    comme signal « non observé »)."""
-    for field, key in (("shares", "video_shares"), ("saves", "video_saves")):
-        value = _safe_int(c.get(key) or c.get("video_share_count" if field == "shares" else "video_save_count"))
-        if value and not video.get(field):
-            video[field] = value
-    if video.get("sound") is None:
-        video["sound"] = _sound_public(c)
+def _observed_at(row):
+    from datetime import datetime, timezone
+    value=row.get("_observed_at")
+    if row.get("_observation_source") not in ("tiktok_public_html","apify_tiktok_hashtag") or not isinstance(value,str):return ""
+    try:
+        stamp=datetime.fromisoformat(value.replace("Z","+00:00"))
+        if stamp.tzinfo is None or stamp>datetime.now(timezone.utc):return ""
+        return stamp.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00","Z")
+    except (ValueError,TypeError):return ""
+
+
+def _provider_metric(value):
+    from public_metadata import numeric
+    return numeric(value)
+
+
+def _merge_optional_metrics(video, c):
+    # A legacy row has no observation timestamp: historical positive values
+    # can be displayed but are not qualified as current sourcing evidence.
+    for field,key,alias in (("shares","video_shares","video_share_count"),("saves","video_saves","video_save_count")):
+        val=_provider_metric(c.get(key) if c.get(key) is not None else c.get(alias))
+        if val is not None and (val>0 or _observed_at(c)) and field not in video:video[field]=val
+    if video.get("sound") is None:video["sound"]=_sound_public(c)
+
+
+def _is_feed(c):
+    return str(c.get("cid") or "").startswith("feed-")
 
 
 def _unique_videos(comments: list[dict]) -> list[dict]:
-    seen: dict[str, dict] = {}
+    groups={}
     for c in comments:
-        vid = str(c.get("video_id") or "").strip()
-        if not vid or not _VIDEO_ID_RE.fullmatch(vid):
-            continue
-        title = str(c.get("video_title") or "")
-        if vid not in seen:
-            video = {
-                "id": vid,
-                "title": title,
-                "views": _safe_int(c.get("video_views")),
-                "likes": _safe_int(c.get("video_likes")),
-                "duration": _safe_int(c.get("video_duration")),
-                "commentCount": 0,
-                "url": _video_source_url(c, vid),
-                "thumbnailUrl": str(c.get("video_thumbnail") or c.get("cover_url") or "").strip(),
-                "hashtags": _extract_hashtags(title),
-                "creatorUsername": str(c.get("creator_username") or c.get("author_username") or "").strip(),
-                "creatorDisplayName": str(c.get("creator_nickname") or c.get("author_nickname") or "").strip(),
-                "creatorAvatarUrl": str(c.get("creator_avatar") or c.get("author_avatar") or "").strip(),
-                "createdAt": c.get("video_created_at") or c.get("video_create_time") or "",
-                "comments": [],
-            }
-            # Métriques optionnelles : uniquement lorsque l'export en fournit
-            # une valeur (jamais 0 inventé) pour que le front puisse distinguer
-            # « compteur observé » de « non fourni » (metricAvailability).
-            _merge_optional_metrics(video, c)
-            seen[vid] = video
+        vid=str(c.get("video_id") or "").strip()
+        if vid and _VIDEO_ID_RE.fullmatch(vid):groups.setdefault(vid,[]).append(c)
+    videos=[]
+    for vid,rows in groups.items():
+        fresh=[r for r in rows if _observed_at(r)]
+        # Fresh feed snapshot is authoritative for its metrics, even when a
+        # counter is omitted. Never borrow a historical counter to fill it.
+        first=max(fresh,key=lambda r:(_observed_at(r),_is_feed(r))) if fresh else rows[0]
+        observed=_observed_at(first)
+        title=str(first.get("video_title") or "")
+        actual_comments=[r for r in rows if not _is_feed(r)]
+        video={"id":vid,"title":title,"commentCount":len(actual_comments),"collectedCommentCount":len(actual_comments),
+            "url":_video_source_url(first,vid),"thumbnailUrl":str(first.get("video_thumbnail") or first.get("cover_url") or "").strip(),
+            "hashtags":_extract_hashtags(title),"creatorUsername":str(first.get("creator_username") or first.get("author_username") or "").strip(),
+            "creatorDisplayName":str(first.get("creator_nickname") or first.get("author_nickname") or "").strip(),
+            "creatorAvatarUrl":str(first.get("creator_avatar") or first.get("author_avatar") or "").strip(),
+            "createdAt":first.get("video_created_at") or first.get("video_create_time") or "",
+            "comments":[_comment_public(r) for r in actual_comments],
+            "metricAvailability":{"views":False,"likes":False,"comments":False,"shares":False,"saves":False}}
+        source_rows=[first] if observed else rows
+        for field,key in (("views","video_views"),("likes","video_likes"),("duration","video_duration"),("commentCount","video_comment_count")):
+            val=_provider_metric(first.get(key))
+            if val is not None and (observed or val>0):
+                video[field]=val
+                if field=="commentCount":video["metricAvailability"]["comments"]=bool(observed)
+                elif field in ("views","likes"):video["metricAvailability"][field]=True
+        for r in source_rows:_merge_optional_metrics(video,r)
+        for field in ("shares","saves"):
+            video["metricAvailability"][field]=field in video
+        if observed:
+            video["observedAt"]=observed;video["observationSource"]=first["_observation_source"]
+            for tag in first.get("hashtags") or []:
+                if isinstance(tag,str) and tag and tag not in video["hashtags"]:video["hashtags"].append(tag)
+            video["category"]=first.get("_category") or ""
+            video["categoryKeywords"]=first.get("_category_keywords") or []
         else:
-            video = seen[vid]
-            _merge_optional_metrics(video, c)
-        video["commentCount"] += 1
-        for hashtag in _extract_hashtags(str(c.get("text") or "")):
-            if hashtag not in video["hashtags"]:
-                video["hashtags"].append(hashtag)
-        # Mots-clés de catégorie Discover (alimentent le filtre du front),
-        # marqués dans l'export par enrich_catalog.py.
-        for kw in (c.get("_category_keywords") or []):
-            kw = str(kw).strip().lower()
-            if kw and kw not in video["hashtags"]:
-                video["hashtags"].append(kw)
-        video["comments"].append(_comment_public(c))
-    videos = sorted(seen.values(), key=lambda item: item["views"], reverse=True)
+            # Keep historic feed browsing categories separate from future
+            # measured trend observations (legacy has no source timestamp).
+            for r in rows:
+                for tag in [*_extract_hashtags(str(r.get("text") or "")),*(r.get("_category_keywords") or [])]:
+                    if isinstance(tag,str) and tag and tag not in video["hashtags"]:video["hashtags"].append(tag)
+        videos.append(video)
+    videos.sort(key=lambda item:_safe_int(item.get("views")),reverse=True)
     if AUTO_MATCH_ENABLED:
-        for video in videos:
-            _attach_product_matches(video)
+        for video in videos:_attach_product_matches(video)
     return videos
 
 
@@ -524,20 +542,22 @@ def _comments_for_video(comments: list[dict], video_id: str) -> list[dict]:
     return [
         _comment_public(c)
         for c in comments
-        if str(c.get("video_id") or "").strip() == video_id
+        if str(c.get("video_id") or "").strip() == video_id and not _is_feed(c)
     ]
 
 
 def _summary(comments: list[dict]) -> dict:
     videos = _unique_videos(comments)
-    users = len({str(c.get("username") or "") for c in comments if c.get("username")})
+    real_comments=[c for c in comments if not _is_feed(c)]
+    users = len({str(c.get("username") or "") for c in real_comments if c.get("username")})
     spam = sum(1 for c in comments if c.get("category") == "spam")
     return {
-        "totalComments": len(comments),
+        "totalComments": len(real_comments),
         "totalVideos": len(videos),
         "uniqueUsers": users,
         "spamCount": spam,
-        "lastScraped": max((str(c.get("create_time") or "") for c in comments), default=""),
+        "lastScraped": max((_observed_at(c) for c in comments), default=""),
+        "lastSourceContentAt": max((str(c.get("create_time") or "") for c in real_comments), default=""),
     }
 
 
@@ -872,7 +892,7 @@ class ScraperAPI(BaseHTTPRequestHandler):
     _url_index: dict[str, str] = {}
 
     @classmethod
-    def reload(cls):
+    def reload(cls,warm=True):
         _APPROVED_MATCHES.clear()
         _APPROVED_MATCHES.update(_load_approved_matches())
         cls.comments = _load_comments()
@@ -885,7 +905,7 @@ class ScraperAPI(BaseHTTPRequestHandler):
         }
         # Préchauffage des médias en arrière-plan (démarrage + après régénération) :
         # la première visite ne doit pas déclencher de lecture de page TikTok.
-        if SCRAPER_WARM_ON_RELOAD and cls.videos:
+        if warm and SCRAPER_WARM_ON_RELOAD and cls.videos:
             threading.Thread(target=_warm_media, daemon=True, name="media-warm").start()
 
     def _authorized(self) -> bool:
@@ -1049,6 +1069,8 @@ class ScraperAPI(BaseHTTPRequestHandler):
                 state = dict(_REFRESH_STATE)
             state["autoRefreshEnabled"] = AUTO_REFRESH_ENABLED
             state["autoRefreshHourUtc"] = AUTO_REFRESH_HOUR
+            state["refreshSource"] = REFRESH_SOURCE
+            state["lastObservedAt"] = ScraperAPI.stats.get("lastScraped","")
             self._json(state)
             return
         if path.startswith("/api/stream/"):
@@ -1103,7 +1125,8 @@ class ScraperAPI(BaseHTTPRequestHandler):
         if path == "/api/videos":
             self._json({"videos": self.videos, "count": len(self.videos)})
         elif path == "/api/comments":
-            self._json({"comments": self.comments[:200], "count": len(self.comments)})
+            real=[c for c in self.comments if not _is_feed(c)]
+            self._json({"comments": real[:200], "count": len(real)})
         elif path == "/api/stats":
             self._json(self.stats)
         elif path == "/api/reload":

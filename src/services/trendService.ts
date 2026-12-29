@@ -1,4 +1,5 @@
 import { scraperBridge } from './scraperBridge';
+import { qualifiedTrendObservation } from './trendObservation';
 import { apiClient } from './api';
 import { toCommerceStats, videoIdFromSignal } from './commerceStats';
 import type { CommerceStats } from './commerceStats';
@@ -175,6 +176,10 @@ function detectProductName(caption: string, hashtags: string[]): { name: string;
 }
 
 function toTrendSignal(video: Awaited<ReturnType<typeof scraperBridge.getVideos>>[number]): TrendSignal | null {
+  // The receiving contract requires actual numeric counters and observedAt.
+  // Never send a partial/unobserved/old reference as a current viral signal.
+  const observation=qualifiedTrendObservation(video);
+  if(!observation)return null;
   const caption = video.description || '';
   const hashtags = (video.hashtags || [])
     .map((tag) => (typeof tag === 'string' ? tag : tag.name || ''))
@@ -192,7 +197,7 @@ function toTrendSignal(video: Awaited<ReturnType<typeof scraperBridge.getVideos>
     correlationId: `corr-${id}`,
     sourceApp: 'orky',
     sourcePlatform: 'tiktok',
-    observedAt: new Date().toISOString(),
+    observedAt: observation.observedAt,
     sourceVideoUrl: externalUrl,
     sourceEmbedUrl,
     creatorUsername: video.user?.username,
@@ -202,11 +207,7 @@ function toTrendSignal(video: Awaited<ReturnType<typeof scraperBridge.getVideos>
     detectedProductName: name,
     detectedKeywords: keywords,
     thumbnailUrl: video.thumbnailUrl || undefined,
-    viralStats: {
-      views: video.viewsCount || 0,
-      likes: video.likesCount || 0,
-      comments: video.commentsCount || 0,
-    },
+    viralStats: observation.viralStats,
   };
 }
 
@@ -219,18 +220,19 @@ function viralOpportunityScore(signal: TrendSignal): number {
 
 export const trendService = {
   async listTrends(limit = 50): Promise<TrendSignal[]> {
-    const videos = await scraperBridge.getVideos(limit);
+    const videos = await scraperBridge.getVideos(Number.MAX_SAFE_INTEGER);
     return videos
       .map(toTrendSignal)
       .filter((signal): signal is TrendSignal => signal !== null)
-      .sort((a, b) => viralOpportunityScore(b) - viralOpportunityScore(a));
+      .sort((a, b) => viralOpportunityScore(b) - viralOpportunityScore(a)).slice(0, Math.max(0,limit));
   },
 
   async sendToSourcing(signal: TrendSignal): Promise<{ success: boolean; requestId: string; status: string; candidates: SourcingCandidate[]; error?: string }> {
+    if(!Number.isFinite(Date.parse(signal.observedAt))||Date.parse(signal.observedAt)>Date.now()||Date.now()-Date.parse(signal.observedAt)>7*24*60*60*1000){return {success:false,requestId:"",status:"stale_observation",candidates:[],error:"Observation source absente ou ancienne"}}
     const persistedSignal: TrendSignal = {
       ...signal,
       sourceSignalId: signal.sourceSignalId || signal.id,
-      observedAt: signal.observedAt || new Date().toISOString(),
+      observedAt: signal.observedAt,
       commerceStats: signal.commerceStats ?? (await this.attachCommerceStats(signal)),
     };
     return apiClient.post<{ success: boolean; requestId: string; status: string; candidates: SourcingCandidate[]; error?: string }>(`${PROXY_BASE}/requests`, { signal: persistedSignal });

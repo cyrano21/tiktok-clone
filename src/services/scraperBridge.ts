@@ -43,10 +43,13 @@ export interface ScraperProductMatch {
 export interface ScraperVideo {
   id: string;
   title: string;
-  views: number;
-  likes: number;
-  duration: number;
-  commentCount: number;
+  views?: number;
+  likes?: number;
+  duration?: number;
+  commentCount?: number;
+  observedAt?: string;
+  observationSource?: string;
+  metricAvailability?: Video["metricAvailability"];
   /** Optional provider metrics; never filled with estimates. */
   shares?: number;
   shareCount?: number;
@@ -156,7 +159,7 @@ export function toOrkyVideo(sv: ScraperVideo): Video {
   const creatorAvatarUrl = sv.creatorAvatarUrl
     ? scraperUrl(`avatar/${encodeURIComponent(creatorUsername)}`)
     : '';
-  const dur = sv.duration > 0 ? sv.duration : 0;
+  const dur = typeof sv.duration==="number"&&sv.duration>0 ? sv.duration : 0;
   const explicitMatches = (sv.productMatches ?? [])
     .filter((match) => typeof match.orchidyCatalogItemId === 'string' && match.orchidyCatalogItemId.trim() !== '')
     .map((match, index) => ({
@@ -208,12 +211,14 @@ export function toOrkyVideo(sv: ScraperVideo): Video {
     sharesCount: Number(sv.shareCount ?? sv.shares ?? 0),
     savesCount: Number(sv.saveCount ?? sv.saves ?? 0),
     viewsCount: Number(sv.views || 0),
+    externalObservedAt: sv.observedAt,
+    externalObservationSource: sv.observationSource,
     metricAvailability: {
-      likes: hasNumericMetric(sv.likes),
-      comments: hasNumericMetric(sv.commentCount),
-      shares: hasNumericMetric(sv.shareCount ?? sv.shares),
-      saves: hasNumericMetric(sv.saveCount ?? sv.saves),
-      views: hasNumericMetric(sv.views),
+      likes: sv.metricAvailability?.likes ?? hasNumericMetric(sv.likes),
+      comments: sv.metricAvailability?.comments ?? hasNumericMetric(sv.commentCount),
+      shares: sv.metricAvailability?.shares ?? hasNumericMetric(sv.shareCount ?? sv.shares),
+      saves: sv.metricAvailability?.saves ?? hasNumericMetric(sv.saveCount ?? sv.saves),
+      views: sv.metricAvailability?.views ?? hasNumericMetric(sv.views),
     },
     duration: Math.round(dur),
     isLiked: false,

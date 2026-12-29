@@ -307,7 +307,8 @@ class ScraperVideoSourceTests(unittest.TestCase):
         video = api_server.ScraperAPI.videos[0]
         self.assertEqual(video["shares"], 42)
         self.assertEqual(video["sound"]["title"], "Late row sound")
-        self.assertEqual(video["commentCount"], 2)
+        self.assertEqual(video["commentCount"], 1)  # the feed row is not a real comment
+        self.assertFalse(video["metricAvailability"]["comments"])
 
 
 class ScraperMediaProxyTests(unittest.TestCase):

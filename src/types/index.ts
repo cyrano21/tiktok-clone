@@ -36,6 +36,9 @@ export interface Video {
   savesCount: number;
   viewsCount: number;
   /** Whether externally observed counters were actually supplied by the source. */
+  /** Timestamp supplied by the actual external observation, not UI fetch time. */
+  externalObservedAt?: string;
+  externalObservationSource?: string;
   metricAvailability?: {
     likes?: boolean;
     comments?: boolean;

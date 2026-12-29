@@ -9,10 +9,10 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY api_server.py ./
 COPY comments.json ./
-# Scripts de régénération du catalogue (vidéos + commentaires réels via Apify).
-# enrich_catalog.py lit APIFY_TOKEN (env) et écrit le catalogue dans /app/data
-# (volume persistant) pour survivre aux redémarrages.
+# Collecte de métadonnées publiques par défaut, API Apify sur sélection explicite.
+# Le catalogue du volume /app/data préserve les observations historiques.
 COPY enrich_catalog.py ./
+COPY public_metadata.py ./
 COPY apify_source.py ./
 COPY scrapling_source.py ./
 RUN mkdir -p /app/data /app/data/video_cache
