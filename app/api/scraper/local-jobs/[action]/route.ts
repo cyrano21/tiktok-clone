@@ -5,7 +5,7 @@ import { backendAuthUrl, sameOriginRequest, readJsonBody, noStore } from '../../
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 const workers = ['claim','complete'];
-const admins = ['list','enqueue','associate'];
+const admins = ['list','enqueue','associate','share','unshare'];
 const respond = (body: unknown, status=200) => noStore(NextResponse.json(body,{status}));
 
 async function forward(request: NextRequest, context: {params:{action:string}}, method:string) {

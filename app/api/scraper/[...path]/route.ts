@@ -41,7 +41,7 @@ function consumeRate(store: Map<string, { count: number; resetAt: number }>, key
 }
 
 function allowedPath(path: string[]): { ok: boolean; stream: boolean } {
-  if (path.length === 1 && ['health', 'stats', 'videos'].includes(path[0])) {
+  if (path.length === 1 && ['health', 'stats', 'videos', 'trend-observations'].includes(path[0])) {
     return { ok: true, stream: false };
   }
   if (path.length === 2 && path[0] === 'admin' && (path[1] === 'refresh-status' || path[1] === 'warm')) {

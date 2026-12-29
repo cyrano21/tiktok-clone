@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, ActivityIndicator } from 'react-native';
+import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, ActivityIndicator, Linking } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { tokens } from '@/theme/tokens';
 import { useNavigation } from '@/navigation/NavigationContext';
+import { listProductTrendObservations,productResearchUrl,type ProductTrendObservation } from '@/services/productTrendObservations';
 import { useSessionStore } from '@/store/sessionStore';
 import {
   trendService,
@@ -81,6 +82,9 @@ export const TrendRadarScreen: React.FC = () => {
   const session = useSessionStore();
   const activePolls = useRef(new Set<string>());
   const [trends, setTrends] = useState<TrendSignal[]>([]);
+  const [productLeads,setProductLeads] = useState<ProductTrendObservation[]>([]);
+  const [productLoading,setProductLoading] = useState(true);
+  const [productError,setProductError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [sourcingByTrend, setSourcingByTrend] = useState<Record<string, SourcingState>>({});
@@ -244,6 +248,9 @@ export const TrendRadarScreen: React.FC = () => {
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setProductLoading(true);setProductError(false);
+    // Product observations are independent of viral-score eligibility.
+    void listProductTrendObservations().then(setProductLeads).catch(()=>{setProductLeads([]);setProductError(true);}).finally(()=>setProductLoading(false));
     try {
       setTrends(await trendService.listTrends(50));
     } catch {
@@ -507,16 +514,29 @@ export const TrendRadarScreen: React.FC = () => {
 
       {loading && <View style={styles.state}><ActivityIndicator color={tokens.colors.brand.primary} /><Text style={styles.stateText}>Chargement des tendances…</Text></View>}
       {!loading && error && <View style={styles.state}><Text style={styles.errorText}>{error}</Text><TouchableOpacity onPress={() => void load()}><Text style={styles.retry}>Réessayer</Text></TouchableOpacity></View>}
-      {!loading && !error && trends.length === 0 && <Text style={styles.stateText}>Aucune tendance pour le moment.</Text>}
-      {!loading && !error && trends.length > 0 && (
-        <FlatList
-          data={orderedTrends}
+      <FlatList
+          data={!loading&&!error?orderedTrends:[]}
+          ListHeaderComponent={<View style={styles.trendCard}>
+            <Text style={styles.candidatesTitle}>Produits à rechercher</Text>
+            <Text style={styles.stateText}>Observations publiques classées dans Studio. Le produit fournisseur reste à identifier et qualifier.</Text>
+            {productLoading&&<Text style={styles.stateText}>Lecture des observations (8 s maximum)…</Text>}
+            {!productLoading&&productError&&<Text style={styles.errorText}>Observations produit indisponibles. Réessayez.</Text>}
+            {!productLoading&&!productError&&!productLeads.length&&<Text style={styles.stateText}>Aucune observation produit récente partagée.</Text>}
+            {productLeads.map(lead=><View key={lead.id} style={styles.trendCard}>
+              <Text style={styles.candidateTitle}>{lead.productLabel} · {lead.category}</Text>
+              <Text style={styles.candidateMeta}>{lead.title}</Text>
+              <Text style={styles.candidateMeta}>Observé le {new Date(lead.observedAt).toLocaleDateString('fr-FR')} · Vues : {lead.views??'Non communiqué'}</Text>
+              <TouchableOpacity onPress={()=>void Linking.openURL(lead.url)}><Text style={styles.retry}>Consulter la source ↗</Text></TouchableOpacity>
+              <TouchableOpacity onPress={()=>void Linking.openURL(productResearchUrl(lead.productLabel))}><Text style={styles.retry}>Rechercher chez les fournisseurs ↗</Text></TouchableOpacity>
+            </View>)}
+            {session.role==='admin'&&<TouchableOpacity onPress={()=>nav.push('studio.scraper')}><Text style={styles.retry}>Collecter de nouvelles observations dans Studio ↗</Text></TouchableOpacity>}
+          </View>}
+          ListEmptyComponent={!loading&&!error?<Text style={styles.stateText}>Aucune tendance avec compteurs complets pour le moment.</Text>:null}
           renderItem={renderTrend}
           keyExtractor={(item) => item.id}
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.listContent}
         />
-      )}
     </View>
   );
 };

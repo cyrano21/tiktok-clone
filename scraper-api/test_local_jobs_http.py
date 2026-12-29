@@ -41,4 +41,17 @@ class BoundaryTest(unittest.TestCase):
         self.assertEqual(1,len(self.req('list')[1]['data']))
         self.assertEqual(data['data']['id'],self.req('claim',role='worker',body={})[1]['data']['id'])
         with patch.dict(os.environ,{'ORKY_LOCAL_AGENT_ENABLED':'0'}):self.assertEqual(503,self.req('list')[0])
+    def test_compact_public_metadata_boundary(self):
+        src='https://www.tiktok.com/@demo/video/123456789012345'
+        video={'id':'123456789012345','url':src,'title':'Towel fixture','comments':[{'text':'private detail'}],'thumbnailUrl':'https://example.test/cover','metricAvailability':{}}
+        dest='http://127.0.0.1:'+str(self.server.server_port)+'/api/trend-observations'
+        with patch.object(api_server.ScraperAPI,'videos',[video]),patch.object(api_server.ScraperAPI,'comments',[{'video_id':video['id'],'video_url':src}]),patch.object(api_server.ScraperAPI,'stats',{}):
+            with self.assertRaises(HTTPError) as denied:urllib.request.urlopen(dest,timeout=3)
+            denied.exception.close()
+            req=urllib.request.Request(dest,headers={'X-Scraper-Internal-Secret':self.secret})
+            with urllib.request.urlopen(req,timeout=3) as response:data=json.loads(response.read())
+            self.assertEqual('orky-public-trend-observations-v1',data['contract'])
+            self.assertEqual(src,data['videos'][0]['url'])
+            self.assertNotIn('comments',data['videos'][0])
+            self.assertNotIn('thumbnailUrl',data['videos'][0])
 if __name__=='__main__':unittest.main()

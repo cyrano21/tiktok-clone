@@ -23,6 +23,7 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qsl
 
 from local_jobs import Jobs, JobError, ID
+from product_trend_observations import snapshot
 from public_metadata import NoRedirect
 
 ROOT = Path(__file__).parent
@@ -1062,7 +1063,7 @@ class ScraperAPI(BaseHTTPRequestHandler):
         role=self.headers.get("X-Orky-Job-Role","")
         owner=self.headers.get("X-Orky-Job-Owner","")
         action=path.rsplit("/",1)[-1]
-        if (role=="worker" and action not in ("claim","complete")) or (role=="admin" and (not ID.fullmatch(owner) or action not in ("list","enqueue","associate"))) or role not in ("worker","admin"):
+        if (role=="worker" and action not in ("claim","complete")) or (role=="admin" and (not ID.fullmatch(owner) or action not in ("list","enqueue","associate","share","unshare"))) or role not in ("worker","admin"):
             self._json({"error":"Forbidden"},403); return
         if (method=="GET") != (action=="list"):
             self._json({"error":"Method not allowed"},405); return
@@ -1089,6 +1090,8 @@ class ScraperAPI(BaseHTTPRequestHandler):
             if action=="list":result=jobs.list(owner)
             elif action=="enqueue":result=jobs.enqueue(owner,body)
             elif action=="associate":result=jobs.associate(owner,body,lookup)
+            elif action=="share":result=jobs.share(owner,body)
+            elif action=="unshare":result=jobs.unshare(owner,body)
             elif action=="claim":result=jobs.claim()
             else:result=jobs.complete(body)
             self._json({"data":result})
@@ -1169,7 +1172,14 @@ class ScraperAPI(BaseHTTPRequestHandler):
             self._json({"error": "Video not found"}, 404)
             return
 
-        if path == "/api/videos":
+        if path == "/api/trend-observations":
+            shared=[]
+            db=DATA_DIR/"local_observation_jobs.sqlite"
+            if os.environ.get("ORKY_LOCAL_AGENT_ENABLED")=="1" and db.exists():
+                try:shared=Jobs(db).public_observations()
+                except Exception:pass # The historical public feed is independent.
+            self._json(snapshot(self.videos,self.comments,self.stats,shared))
+        elif path == "/api/videos":
             self._json({"videos": self.videos, "count": len(self.videos)})
         elif path == "/api/comments":
             real=[c for c in self.comments if not _is_feed(c)]
